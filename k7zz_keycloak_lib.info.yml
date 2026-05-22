@@ -1,0 +1,5 @@
+name: 'K7zz Keycloak Lib'
+type: module
+description: 'Allow calling rest api of keycloak'
+package: Custom
+core_version_requirement: ^10 || ^11
