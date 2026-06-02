@@ -182,6 +182,19 @@ class Client
         } else
             $cn = $data['email'];
 
+        // Basis-Attribute
+        $attributes = [
+            'title'     => $title,
+            'fullName'  => $cn,
+            'picture'   => $data['photo'] ?? '',
+            'sn'        => $lastName,
+            'givenName' => $firstName,
+        ];
+        // Zusätzliche Attribute (z.B. auto-inkrementierte IDs) mergen
+        if (!empty($data['attributes']) && is_array($data['attributes'])) {
+            $attributes = array_merge($attributes, $data['attributes']);
+        }
+
         $user_data = [
             'username' => $userName,
             'email' => $data['email'],
@@ -189,13 +202,7 @@ class Client
             'lastName' => $lastName,
             'enabled' => false,
             'emailVerified' => false,
-            'attributes' => [
-                'title' => $title,
-                'fullName' => $cn,
-                'picture' => $data['photo'] ?? '',
-                'sn' => $lastName,
-                'givenName' => $firstName,
-            ],
+            'attributes' => $attributes,
             'credentials' => [
                 [
                     'type' => 'password',
