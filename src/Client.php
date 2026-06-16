@@ -195,6 +195,13 @@ class Client
             $attributes = array_merge($attributes, $data['attributes']);
         }
 
+        // Keycloak erwartet Map<String, List<String>> — alle Werte als Arrays normalisieren
+        foreach ($attributes as $k => $v) {
+            if (!is_array($v)) {
+                $attributes[$k] = [$v];
+            }
+        }
+
         $user_data = [
             'username' => $userName,
             'email' => $data['email'],
@@ -213,13 +220,11 @@ class Client
         ];
 
         $uuid = $this->call("{$this->baseUrl}/admin/realms/{$this->realm}/users", "POST", $user_data, getBaseName: true);
-        error_log($userName . ' -> ' . $uuid);
         $err = is_int($uuid) && (int) $uuid < 0;
         if ($err) {
             \Drupal::logger('k7zz_keycloak_lib')->error("Fehler bei der Erstellung des Benutzers {$data['email']}: " . $uuid);
             return $uuid;
         }
-        error_log($userName . ' -> ' . $uuid);
         if ($groupName) {
             $groupId = $this->findGroupIdByName($groupName);
             if ($groupId) {
@@ -378,15 +383,15 @@ class Client
             ->notice('Activating user {u}.', ['u' => $user_id]);
 
         $uuid = $this->findUserId($user_id);
+
+        // GET current representation first to preserve existing attributes on PUT.
+        $current = $this->call("users/{$uuid}");
+        $update  = is_array($current) ? $current : [];
+        $update['enabled']       = true;
+        $update['emailVerified'] = true;
+
         $result = $this->callSucceeded(
-            $this->call(
-                "users/{$uuid}",
-                "PUT",
-                json: [
-                    'enabled' => true,
-                    'emailVerified' => true,
-                ]
-            )
+            $this->call("users/{$uuid}", "PUT", json: $update)
         );
 
         if ($result && $triggerSync) {
