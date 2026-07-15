@@ -160,18 +160,21 @@ class Client
         $lastName = $data['lastname'] ?? '';
         $firstName = $data['firstname'] ?? '';
 
-        // Build username
-        if ($uid)
+        // Build username — explicit key wins, then uid/email fallback.
+        if (!empty($data['username'])) {
+            $userName = $data['username'];
+        } elseif ($uid) {
             $userName = $uid;
-        else if ($this->uniqueField === 'uid') {
+        } elseif ($this->uniqueField === 'uid') {
             if ($firstName && $lastName) {
                 $userName = $firstName . '.' . $lastName;
             } elseif ($lastName) {
                 $userName = $lastName;
             }
         }
-        if (!$userName)
+        if (!$userName) {
             $userName = $data['email'];
+        }
 
         // Buid common name
         $cn = $title . ' ';
@@ -263,17 +266,62 @@ class Client
         return $this->findUserIdByUsername($uidOrEmail);
     }
 
-    public function findUserIdByUsername($uid): string
+    public function findUserIdByUsername($username): string
     {
         \Drupal::logger('k7zz_keycloak_lib')
-            ->notice('Searching for user by usrname {uid}.', ['uid' => $uid]);
-        $users = $this->call("users", "GET", [
-            'username' => $uid,
-            'exact' => 'true',
+            ->notice('Searching for user by username {u}.', ['u' => $username]);
+        $users = $this->call("users", "GET", query: [
+            'username' => $username,
+            'exact'    => 'true',
         ]);
         if (!empty($users[0]['id']))
             return $users[0]['id'];
-        return 0;
+        return '';
+    }
+
+    /**
+     * Normalises a raw string into a valid LDAP/Keycloak username:
+     * lowercase, common accents replaced, only a-z0-9 . - allowed,
+     * no leading/trailing or consecutive separators.
+     */
+    public static function sanitizeUsername(string $raw): string
+    {
+        $s = mb_strtolower($raw);
+        $s = strtr($s, [
+            'ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss',
+            'à' => 'a',  'á' => 'a',  'â' => 'a',  'ã' => 'a',
+            'è' => 'e',  'é' => 'e',  'ê' => 'e',
+            'ì' => 'i',  'í' => 'i',  'î' => 'i',
+            'ò' => 'o',  'ó' => 'o',  'ô' => 'o',  'õ' => 'o',
+            'ù' => 'u',  'ú' => 'u',  'û' => 'u',
+            'ý' => 'y',  'ñ' => 'n',  'ç' => 'c',
+        ]);
+        $s = preg_replace('/[^a-z0-9.\-]/', '.', $s);
+        $s = preg_replace('/[.\-]{2,}/', '.', $s);
+        return trim($s, '.-');
+    }
+
+    /**
+     * Returns the first available Keycloak username derived from $base.
+     * If $base is taken, tries $base.1, $base.2 … up to $maxTries.
+     * Falls back to $base.<random6> if all numeric suffixes are taken.
+     */
+    public function generateUniqueUsername(string $base, int $maxTries = 99): string
+    {
+        $base = self::sanitizeUsername($base);
+
+        if (!$this->findUserIdByUsername($base)) {
+            return $base;
+        }
+
+        for ($i = 1; $i <= $maxTries; $i++) {
+            $candidate = "$base.$i";
+            if (!$this->findUserIdByUsername($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return $base . '.' . substr(uniqid(), -6);
     }
 
     public function getToken()
